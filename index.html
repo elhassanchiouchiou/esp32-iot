@@ -3,1097 +3,573 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ESP32 IoT Monitor — ThingSpeak Dashboard</title>
-
-  <!-- Google Fonts: Inter -->
+  <title>M2SI IIoT Mini-SCADA — ESP32 MQTT Dashboard</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-
-  <!-- Tailwind CSS via CDN -->
-  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
   <script>
     tailwind.config = {
       darkMode: 'class',
       theme: {
         extend: {
-          fontFamily: {
-            sans: ['Inter', 'system-ui', 'sans-serif'],
-          },
+          fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] },
           colors: {
-            slate: {
-              850: '#141c2f',
-              950: '#090d16',
-            }
+            surface: { 900: '#0a0e17', 800: '#111827', 700: '#1e293b', 600: '#334155' }
           }
         }
       }
     };
   </script>
-
-  <!-- Chart.js via CDN -->
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    body { background: radial-gradient(ellipse at top, #0f172a 0%, #070b14 70%); }
+    .glass-card {
+      background: linear-gradient(145deg, rgba(30, 41, 59, 0.58), rgba(15, 23, 42, 0.78));
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(148, 163, 184, 0.12);
+    }
+    .gauge-arc { transition: stroke-dashoffset 0.7s cubic-bezier(0.22, 1, 0.36, 1), stroke 0.4s ease; }
+    @keyframes pulse-ring { 0% { transform: scale(0.95); opacity: 0.9; } 70% { transform: scale(1.7); opacity: 0; } 100% { transform: scale(1.7); opacity: 0; } }
+    .live-ring::before { content: ''; position: absolute; inset: 0; border-radius: 9999px; background: currentColor; animation: pulse-ring 1.8s infinite; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+  </style>
 </head>
-<body class="bg-slate-950 text-slate-100 font-sans antialiased min-h-screen flex flex-col selection:bg-cyan-500/30 selection:text-cyan-200">
+<body class="text-slate-100 min-h-screen font-sans antialiased selection:bg-cyan-500/30">
 
-  <!-- ==================== TOP NAVIGATION BAR ==================== -->
-  <header class="sticky top-0 z-30 bg-slate-950/85 backdrop-blur-md border-b border-slate-800/80">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-      <div class="flex flex-wrap items-center justify-between gap-3 py-3.5">
+  <!-- Top Navigation -->
+  <header class="sticky top-0 z-30 border-b border-slate-800/80 bg-surface-900/85 backdrop-blur-md">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-cyan-500 to-blue-600 flex items-center justify-center shadow-lg shadow-cyan-500/20 shrink-0">
+          <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M8.25 3v1.5M4.5 8.25H3m18 0h-1.5M4.5 12H3m18 0h-1.5m-15 3.75H3m18 0h-1.5M8.25 19.5V21M12 3v1.5m0 15V21m3.75-18v1.5m0 15V21m-9-1.5h10.5a2.25 2.25 0 002.25-2.25V6.75a2.25 2.25 0 00-2.25-2.25H6.75A2.25 2.25 0 004.5 6.75v10.5a2.25 2.25 0 002.25 2.25z" />
+          </svg>
+        </div>
+        <div class="truncate">
+          <h1 class="text-base sm:text-lg font-bold tracking-tight text-white truncate">M2SI IIoT Mini-SCADA</h1>
+          <p class="text-[11px] text-slate-400 truncate">MQTT over WSS • FreeRTOS Edge • UNS</p>
+        </div>
+      </div>
 
-        <!-- Brand Title & Icon -->
-        <div class="flex items-center gap-3">
-          <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-cyan-500 to-blue-600 flex items-center justify-center shadow-lg shadow-cyan-500/20 shrink-0">
-            <svg class="w-5 h-5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z" />
-            </svg>
-          </div>
-          <div>
-            <h1 class="text-base sm:text-lg font-bold tracking-tight text-white leading-tight">ESP32 IoT Monitor</h1>
-            <p id="channelSubtitle" class="text-xs text-slate-400">DHT11 / DHT22 Telemetry</p>
-          </div>
+      <div class="flex items-center gap-2 sm:gap-3">
+        <!-- Broker Badge -->
+        <div id="brokerBadge" class="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-medium bg-amber-500/15 text-amber-300 border border-amber-500/30">
+          <span class="relative flex h-2 w-2">
+            <span id="brokerDot" class="live-ring relative inline-flex rounded-full h-2 w-2 bg-amber-400 text-amber-400"></span>
+          </span>
+          <span id="brokerLabel">Connecting...</span>
         </div>
 
-        <!-- Status, Countdown & Controls -->
-        <div class="flex items-center gap-2 sm:gap-3 flex-wrap">
-          <!-- Connection Status Badge -->
-          <div id="statusBadge" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold bg-amber-500/10 text-amber-300 border border-amber-500/25">
-            <span id="statusDot" class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
-            <span id="statusText">Demo Mode</span>
-          </div>
-
-          <!-- 15s Auto-Refresh Countdown -->
-          <div class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-800 text-xs font-medium text-slate-300" title="Auto-refresh countdown">
-            <svg class="w-3.5 h-3.5 text-cyan-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-            </svg>
-            <span id="countdownTimer" class="tabular-nums font-semibold text-cyan-300">15s</span>
-          </div>
-
-          <!-- Manual Refresh Button -->
-          <button id="refreshBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 active:scale-95 border border-slate-700/80 text-xs sm:text-sm font-medium text-slate-200 transition cursor-pointer" title="Refresh data now">
-            <svg id="refreshIcon" class="w-4 h-4 text-cyan-400 transition-transform" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-            </svg>
-            <span class="hidden sm:inline">Refresh</span>
-          </button>
-
-          <!-- Settings Button -->
-          <button id="openSettingsBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 active:scale-95 border border-cyan-500/30 text-xs sm:text-sm font-semibold text-cyan-300 transition cursor-pointer">
-            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
-              <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-            </svg>
-            <span>Settings</span>
-          </button>
+        <!-- ESP32 LWT Device Status Badge -->
+        <div id="deviceBadge" class="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-slate-800 text-slate-400 border border-slate-700">
+          <span id="deviceDot" class="h-2 w-2 rounded-full bg-slate-500"></span>
+          <span id="deviceLabel">ESP32: UNKNOWN</span>
         </div>
 
+        <!-- Settings Button -->
+        <button id="settingsBtn" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 text-cyan-300 transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+          </svg>
+          <span>MQTT Config</span>
+        </button>
       </div>
     </div>
   </header>
 
-  <!-- ==================== MAIN CONTENT ==================== -->
-  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
 
-    <!-- Demo Mode Helper Bar (Visible only in Demo Mode) -->
-    <div id="demoBanner" class="hidden rounded-2xl bg-slate-900/90 border border-slate-800 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-      <div class="flex items-center gap-3 text-xs sm:text-sm text-slate-300">
-        <span class="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 font-semibold text-xs border border-amber-500/20">DEMO</span>
-        <span>Showing simulated ESP32 sensor telemetry. Enter your ThingSpeak Channel ID in <strong>Settings</strong> to switch to Live Mode.</span>
-      </div>
-      <div class="flex items-center gap-2 shrink-0">
-        <button id="simulateSpikeBtn" type="button" class="px-3 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-xs font-semibold text-rose-300 transition cursor-pointer">
-          Test High-Temp Alert
-        </button>
-        <button id="demoConnectBtn" type="button" class="px-3 py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold transition cursor-pointer">
-          Connect Channel
-        </button>
-      </div>
-    </div>
-
-    <!-- API Error Banner (Hidden by default) -->
-    <div id="errorBanner" class="hidden rounded-2xl bg-rose-950/60 border border-rose-500/40 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-      <div class="flex items-start gap-3">
-        <div class="p-2 rounded-xl bg-rose-500/20 text-rose-400 shrink-0">
-          <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+    <!-- High Temperature Alarm Banner -->
+    <div id="alertBanner" class="hidden rounded-xl border border-red-500/40 bg-red-500/15 px-4 py-3.5 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-lg bg-red-500/25 flex items-center justify-center text-red-400 shrink-0 animate-pulse">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" />
           </svg>
         </div>
         <div>
-          <h3 class="text-sm font-bold text-rose-200">ThingSpeak Connection Error</h3>
-          <p id="errorMessage" class="text-xs sm:text-sm text-rose-300/90 mt-0.5">Unable to fetch data from ThingSpeak.</p>
+          <p class="text-sm font-semibold text-red-200">Thermal Threshold Exceeded (Alarm Active)</p>
+          <p id="alertMessage" class="text-xs text-red-300/90 mt-0.5">Filtered temperature exceeded setpoint.</p>
         </div>
       </div>
-      <div class="flex items-center gap-2 shrink-0">
-        <button id="switchDemoFromErrorBtn" type="button" class="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-medium text-slate-200 transition cursor-pointer">
-          Use Demo Mode
-        </button>
-        <button id="openSettingsFromErrorBtn" type="button" class="px-3 py-1.5 rounded-xl bg-rose-500 hover:bg-rose-400 text-white text-xs font-semibold transition cursor-pointer">
-          Check Settings
-        </button>
-      </div>
+      <span class="text-xs font-mono font-bold px-2.5 py-1 rounded bg-red-500/30 text-red-200">CRITICAL</span>
     </div>
 
-    <!-- High Temperature Alert Banner (Hidden unless temp > threshold) -->
-    <div id="alertBanner" class="hidden rounded-2xl bg-gradient-to-r from-rose-600/25 via-rose-500/20 to-amber-500/20 border border-rose-500/50 p-4 shadow-lg shadow-rose-950/50">
-      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div class="flex items-center gap-3">
-          <div class="w-10 h-10 rounded-xl bg-rose-500/25 border border-rose-500/40 flex items-center justify-center text-rose-300 shrink-0 animate-pulse">
-            <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-            </svg>
-          </div>
+    <!-- Top Row: Temp Gauge + Humidity Gauge + Actuator/Control Panel -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+
+      <!-- Temperature Card -->
+      <div class="glass-card rounded-2xl p-5 lg:col-span-4 flex flex-col justify-between">
+        <div class="flex items-center justify-between mb-2">
           <div>
-            <h2 class="text-sm sm:text-base font-bold text-rose-200">High Temperature Alert Triggered!</h2>
-            <p id="alertDetails" class="text-xs sm:text-sm text-rose-100/90 mt-0.5">
-              Current temperature exceeded the configured threshold.
-            </p>
+            <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">Temperature (EMA Filtered)</p>
+            <p class="text-[11px] text-slate-500">Raw Sensor: <span id="tempRawVal" class="text-slate-300 font-mono">--.- °C</span></p>
+          </div>
+          <span id="tempStatusPill" class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-800 text-slate-400">--</span>
+        </div>
+
+        <div class="relative flex items-center justify-center my-2">
+          <svg class="w-44 h-44 -rotate-90" viewBox="0 0 180 180">
+            <circle cx="90" cy="90" r="74" fill="none" stroke="rgba(51,65,85,0.45)" stroke-width="12" />
+            <circle id="tempArc" class="gauge-arc" cx="90" cy="90" r="74" fill="none" stroke="#f97316" stroke-width="12" stroke-linecap="round" stroke-dasharray="464.96" stroke-dashoffset="464.96" />
+          </svg>
+          <div class="absolute inset-0 flex flex-col items-center justify-center">
+            <div class="flex items-baseline">
+              <span id="tempValue" class="text-4xl font-extrabold tracking-tight text-white">--.-</span>
+              <span class="text-lg font-semibold text-slate-400 ml-1">°C</span>
+            </div>
+            <span class="text-[11px] text-slate-500 mt-1">Setpoint: <span id="tempSpHint" class="text-amber-400 font-mono">40.0°C</span></span>
           </div>
         </div>
-        <span class="inline-flex items-center self-start sm:self-center px-3 py-1 rounded-full text-xs font-bold bg-rose-500 text-white tracking-wide uppercase">
-          Critical
-        </span>
+
+        <div class="grid grid-cols-3 gap-2 pt-3 border-t border-slate-800/80 text-center">
+          <div><p class="text-[10px] uppercase text-slate-500">Min</p><p id="tempMin" class="text-xs font-semibold text-slate-200 mt-0.5">--</p></div>
+          <div class="border-x border-slate-800/80"><p class="text-[10px] uppercase text-slate-500">Avg</p><p id="tempAvg" class="text-xs font-semibold text-slate-200 mt-0.5">--</p></div>
+          <div><p class="text-[10px] uppercase text-slate-500">Max</p><p id="tempMax" class="text-xs font-semibold text-slate-200 mt-0.5">--</p></div>
+        </div>
       </div>
-    </div>
 
-    <!-- ==================== KPI METRIC CARDS ==================== -->
-    <section class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+      <!-- Humidity Card -->
+      <div class="glass-card rounded-2xl p-5 lg:col-span-4 flex flex-col justify-between">
+        <div class="flex items-center justify-between mb-2">
+          <div>
+            <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">Relative Humidity</p>
+            <p class="text-[11px] text-slate-500">DHT22 • GPIO 15</p>
+          </div>
+          <span id="humStatusPill" class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-800 text-slate-400">--</span>
+        </div>
 
-      <!-- 1. Temperature Card -->
-      <div class="rounded-2xl bg-slate-900/80 border border-slate-800/90 p-5 shadow-xl shadow-black/20 flex flex-col justify-between">
+        <div class="relative flex items-center justify-center my-2">
+          <svg class="w-44 h-44 -rotate-90" viewBox="0 0 180 180">
+            <circle cx="90" cy="90" r="74" fill="none" stroke="rgba(51,65,85,0.45)" stroke-width="12" />
+            <circle id="humArc" class="gauge-arc" cx="90" cy="90" r="74" fill="none" stroke="#06b6d4" stroke-width="12" stroke-linecap="round" stroke-dasharray="464.96" stroke-dashoffset="464.96" />
+          </svg>
+          <div class="absolute inset-0 flex flex-col items-center justify-center">
+            <div class="flex items-baseline">
+              <span id="humValue" class="text-4xl font-extrabold tracking-tight text-white">--.-</span>
+              <span class="text-lg font-semibold text-slate-400 ml-1">%</span>
+            </div>
+            <span class="text-[11px] text-slate-500 mt-1">Range: 0 – 100%</span>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2 pt-3 border-t border-slate-800/80 text-center">
+          <div><p class="text-[10px] uppercase text-slate-500">Min</p><p id="humMin" class="text-xs font-semibold text-slate-200 mt-0.5">--</p></div>
+          <div class="border-x border-slate-800/80"><p class="text-[10px] uppercase text-slate-500">Avg</p><p id="humAvg" class="text-xs font-semibold text-slate-200 mt-0.5">--</p></div>
+          <div><p class="text-[10px] uppercase text-slate-500">Max</p><p id="humMax" class="text-xs font-semibold text-slate-200 mt-0.5">--</p></div>
+        </div>
+      </div>
+
+      <!-- Actuator & Closed-Loop Control Panel -->
+      <div class="glass-card rounded-2xl p-5 lg:col-span-4 flex flex-col justify-between gap-4">
         <div class="flex items-center justify-between">
           <div>
-            <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">Temperature (Field 1)</p>
-            <span id="tempStatusLabel" class="inline-block mt-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-500/15 text-amber-300">Normal</span>
+            <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">Actuator & Control</p>
+            <p class="text-[11px] text-slate-500">Cooling Relay (GPIO 4)</p>
           </div>
-          <div class="w-10 h-10 rounded-xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-center text-rose-400">
-            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M14 14.76V3.5a2.5 2.5 0 00-5 0v11.26a4.5 4.5 0 105 0z" />
-            </svg>
+          <span id="relayStateBadge" class="px-3 py-1 rounded-full text-xs font-bold bg-slate-800 text-slate-400 border border-slate-700">OFF</span>
+        </div>
+
+        <!-- Mode Selector -->
+        <div class="space-y-1.5">
+          <label class="text-[11px] font-medium text-slate-400">Control Mode (Asservissement)</label>
+          <div class="grid grid-cols-2 gap-2">
+            <button id="btnAutoMode" class="px-3 py-2 rounded-lg text-xs font-semibold bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 transition">AUTO (Hysteresis)</button>
+            <button id="btnManualMode" class="px-3 py-2 rounded-lg text-xs font-semibold bg-slate-800/80 text-slate-400 border border-slate-700 hover:text-white transition">MANUAL Override</button>
           </div>
         </div>
 
-        <!-- Circular SVG Gauge -->
-        <div class="my-5 flex items-center justify-center">
-          <div class="relative w-36 h-36 flex items-center justify-center">
-            <svg class="w-full h-full -rotate-90" viewBox="0 0 120 120">
-              <circle cx="60" cy="60" r="50" fill="none" stroke="#1e293b" stroke-width="10" />
-              <circle id="tempGaugeArc" cx="60" cy="60" r="50" fill="none" stroke="#f59e0b" stroke-width="10" stroke-linecap="round"
-                stroke-dasharray="314.16" stroke-dashoffset="314.16" class="transition-all duration-700 ease-out" />
-            </svg>
-            <div class="absolute inset-0 flex flex-col items-center justify-center text-center">
-              <span id="tempValue" class="text-3xl font-extrabold tracking-tight text-white tabular-nums">--.-</span>
-              <span class="text-xs font-semibold text-slate-400 mt-0.5">°C</span>
-            </div>
+        <!-- Manual Relay Controls -->
+        <div class="space-y-1.5">
+          <label class="text-[11px] font-medium text-slate-400">Manual Relay Command</label>
+          <div class="grid grid-cols-2 gap-2">
+            <button id="btnRelayOn" disabled class="px-3 py-2 rounded-lg text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-emerald-500/25 transition">Turn ON</button>
+            <button id="btnRelayOff" disabled class="px-3 py-2 rounded-lg text-xs font-semibold bg-rose-500/15 text-rose-300 border border-rose-500/30 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-rose-500/25 transition">Turn OFF</button>
+          </div>
+          <p id="manualHint" class="text-[10px] text-slate-500">Switch to MANUAL mode to override the local hysteresis controller.</p>
+        </div>
+
+        <!-- Dynamic Setpoint -->
+        <div class="space-y-1.5 pt-2 border-t border-slate-800/80">
+          <div class="flex items-center justify-between">
+            <label class="text-[11px] font-medium text-slate-400">Setpoint (Consigne °C)</label>
+            <span class="text-[10px] text-slate-500">Hysteresis: -2.0 °C</span>
+          </div>
+          <div class="flex gap-2">
+            <input id="setpointInput" type="number" step="0.5" min="10" max="80" value="40.0" class="w-full px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-sm font-mono text-white focus:outline-none focus:border-cyan-500" />
+            <button id="btnSendSetpoint" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 shrink-0 transition">Apply</button>
           </div>
         </div>
 
-        <!-- Min / Avg / Max Stats -->
-        <div class="grid grid-cols-3 gap-2 pt-4 border-t border-slate-800/80 text-center">
-          <div class="rounded-xl bg-slate-950/60 py-2 px-1">
-            <p class="text-[11px] uppercase tracking-wider text-slate-500 font-medium">Min</p>
-            <p id="tempMin" class="text-sm font-bold text-slate-200 tabular-nums mt-0.5">--°</p>
-          </div>
-          <div class="rounded-xl bg-slate-950/60 py-2 px-1">
-            <p class="text-[11px] uppercase tracking-wider text-slate-500 font-medium">Avg</p>
-            <p id="tempAvg" class="text-sm font-bold text-amber-300 tabular-nums mt-0.5">--°</p>
-          </div>
-          <div class="rounded-xl bg-slate-950/60 py-2 px-1">
-            <p class="text-[11px] uppercase tracking-wider text-slate-500 font-medium">Max</p>
-            <p id="tempMax" class="text-sm font-bold text-rose-300 tabular-nums mt-0.5">--°</p>
-          </div>
-        </div>
-      </div>
-
-      <!-- 2. Humidity Card -->
-      <div class="rounded-2xl bg-slate-900/80 border border-slate-800/90 p-5 shadow-xl shadow-black/20 flex flex-col justify-between">
-        <div class="flex items-center justify-between">
-          <div>
-            <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">Humidity (Field 2)</p>
-            <span id="humStatusLabel" class="inline-block mt-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-cyan-500/15 text-cyan-300">Optimal</span>
-          </div>
-          <div class="w-10 h-10 rounded-xl bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center text-cyan-400">
-            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M12 3.25C12 3.25 6 10.1 6 14.5a6 6 0 1012 0c0-4.4-6-11.25-6-11.25z" />
-            </svg>
-          </div>
-        </div>
-
-        <!-- Circular SVG Gauge -->
-        <div class="my-5 flex items-center justify-center">
-          <div class="relative w-36 h-36 flex items-center justify-center">
-            <svg class="w-full h-full -rotate-90" viewBox="0 0 120 120">
-              <circle cx="60" cy="60" r="50" fill="none" stroke="#1e293b" stroke-width="10" />
-              <circle id="humGaugeArc" cx="60" cy="60" r="50" fill="none" stroke="#06b6d4" stroke-width="10" stroke-linecap="round"
-                stroke-dasharray="314.16" stroke-dashoffset="314.16" class="transition-all duration-700 ease-out" />
-            </svg>
-            <div class="absolute inset-0 flex flex-col items-center justify-center text-center">
-              <span id="humValue" class="text-3xl font-extrabold tracking-tight text-white tabular-nums">--.-</span>
-              <span class="text-xs font-semibold text-slate-400 mt-0.5">% RH</span>
-            </div>
-          </div>
-        </div>
-
-        <!-- Min / Avg / Max Stats -->
-        <div class="grid grid-cols-3 gap-2 pt-4 border-t border-slate-800/80 text-center">
-          <div class="rounded-xl bg-slate-950/60 py-2 px-1">
-            <p class="text-[11px] uppercase tracking-wider text-slate-500 font-medium">Min</p>
-            <p id="humMin" class="text-sm font-bold text-slate-200 tabular-nums mt-0.5">--%</p>
-          </div>
-          <div class="rounded-xl bg-slate-950/60 py-2 px-1">
-            <p class="text-[11px] uppercase tracking-wider text-slate-500 font-medium">Avg</p>
-            <p id="humAvg" class="text-sm font-bold text-cyan-300 tabular-nums mt-0.5">--%</p>
-          </div>
-          <div class="rounded-xl bg-slate-950/60 py-2 px-1">
-            <p class="text-[11px] uppercase tracking-wider text-slate-500 font-medium">Max</p>
-            <p id="humMax" class="text-sm font-bold text-blue-300 tabular-nums mt-0.5">--%</p>
-          </div>
+        <!-- Edge Telemetry Footer -->
+        <div class="grid grid-cols-3 gap-2 pt-2 border-t border-slate-800/80 text-[11px]">
+          <div><span class="text-slate-500 block">WiFi RSSI</span><span id="metaRssi" class="font-mono text-slate-200">-- dBm</span></div>
+          <div><span class="text-slate-500 block">Uptime</span><span id="metaUptime" class="font-mono text-slate-200">-- s</span></div>
+          <div><span class="text-slate-500 block">Last Msg</span><span id="metaLastUpdate" class="font-mono text-slate-200">--:--:--</span></div>
         </div>
       </div>
-
-      <!-- 3. System Info Card -->
-      <div class="rounded-2xl bg-slate-900/80 border border-slate-800/90 p-5 shadow-xl shadow-black/20 flex flex-col justify-between md:col-span-2 lg:col-span-1">
-        <div class="flex items-center justify-between mb-4">
-          <div>
-            <p class="text-xs font-semibold uppercase tracking-wider text-slate-400">System Telemetry</p>
-            <h2 id="channelNameDisplay" class="text-base font-bold text-white mt-0.5 truncate max-w-[200px]">Simulated ESP32 Node</h2>
-          </div>
-          <div class="w-10 h-10 rounded-xl bg-slate-800 border border-slate-700 flex items-center justify-center text-slate-300">
-            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2m-2-4h.01M17 16h.01" />
-            </svg>
-          </div>
-        </div>
-
-        <div class="space-y-3 flex-1 flex flex-col justify-center">
-          <div class="flex items-center justify-between p-3 rounded-xl bg-slate-950/70 border border-slate-800/70">
-            <span class="text-xs text-slate-400">Last Updated</span>
-            <span id="lastUpdatedDisplay" class="text-xs sm:text-sm font-semibold text-slate-100 tabular-nums">--</span>
-          </div>
-
-          <div class="flex items-center justify-between p-3 rounded-xl bg-slate-950/70 border border-slate-800/70">
-            <span class="text-xs text-slate-400">Latest Entry ID</span>
-            <span id="entryIdDisplay" class="text-xs sm:text-sm font-bold text-cyan-300 tabular-nums">#--</span>
-          </div>
-
-          <div class="flex items-center justify-between p-3 rounded-xl bg-slate-950/70 border border-slate-800/70">
-            <span class="text-xs text-slate-400">Alert Threshold</span>
-            <span id="thresholdDisplay" class="text-xs sm:text-sm font-semibold text-amber-300 tabular-nums">40.0 °C</span>
-          </div>
-
-          <div class="p-3 rounded-xl bg-slate-950/70 border border-slate-800/70">
-            <div class="flex items-center justify-between text-xs mb-1.5">
-              <span class="text-slate-400">Refresh Interval</span>
-              <span class="font-semibold text-slate-200">Every 15 seconds</span>
-            </div>
-            <div class="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
-              <div id="refreshProgressBar" class="h-full bg-gradient-to-r from-cyan-500 to-blue-500 rounded-full transition-all duration-1000 ease-linear" style="width: 100%"></div>
-            </div>
-          </div>
-        </div>
-      </div>
-
     </section>
 
-    <!-- ==================== INTERACTIVE DUAL-AXIS CHART ==================== -->
-    <section class="rounded-2xl bg-slate-900/80 border border-slate-800/90 p-5 shadow-xl shadow-black/20">
+    <!-- Chart Section -->
+    <section class="glass-card rounded-2xl p-5">
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
         <div>
-          <h2 class="text-base sm:text-lg font-bold text-white">Real-Time Sensor History</h2>
-          <p class="text-xs text-slate-400">Last 20 readings — Dual-axis Temperature (°C) &amp; Humidity (%)</p>
+          <h2 class="text-sm font-semibold text-white">Real-Time Telemetry Stream</h2>
+          <p class="text-xs text-slate-400">Last 20 MQTT messages — Filtered Temp (°C) vs. Humidity (%)</p>
         </div>
-        <div class="flex items-center gap-4 text-xs font-medium">
-          <div class="flex items-center gap-1.5 text-rose-300">
-            <span class="w-3 h-3 rounded-full bg-rose-500"></span>
-            <span>Temperature (°C)</span>
-          </div>
-          <div class="flex items-center gap-1.5 text-cyan-300">
-            <span class="w-3 h-3 rounded-full bg-cyan-400"></span>
-            <span>Humidity (%)</span>
-          </div>
+        <div class="flex items-center gap-4 text-xs">
+          <span class="inline-flex items-center gap-1.5 text-slate-300"><span class="w-2.5 h-2.5 rounded-full bg-orange-500"></span>Temp Filtered (°C)</span>
+          <span class="inline-flex items-center gap-1.5 text-slate-300"><span class="w-2.5 h-2.5 rounded-full bg-cyan-400"></span>Humidity (%)</span>
         </div>
       </div>
-
-      <div class="relative w-full h-72 sm:h-80">
+      <div class="relative h-72 w-full">
         <canvas id="telemetryChart"></canvas>
       </div>
     </section>
 
-    <!-- ==================== RECENT READINGS TABLE ==================== -->
-    <section class="rounded-2xl bg-slate-900/80 border border-slate-800/90 shadow-xl shadow-black/20 overflow-hidden">
-      <div class="p-5 border-b border-slate-800/80 flex items-center justify-between">
+    <!-- Recent Readings Table -->
+    <section class="glass-card rounded-2xl overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-800/80 flex items-center justify-between">
         <div>
-          <h2 class="text-base sm:text-lg font-bold text-white">Recent Readings</h2>
-          <p class="text-xs text-slate-400">Latest 10 telemetry logs received from sensor</p>
+          <h2 class="text-sm font-semibold text-white">Event Log (Latest 10 Packets)</h2>
+          <p id="topicSubtitle" class="text-[11px] font-mono text-slate-400 mt-0.5"></p>
         </div>
-        <span id="readingsCountBadge" class="px-2.5 py-1 rounded-lg bg-slate-800 text-xs font-semibold text-slate-300">0 entries</span>
+        <button id="clearLogBtn" class="text-xs text-slate-400 hover:text-white px-2.5 py-1 rounded bg-slate-800/80 border border-slate-700">Clear</button>
       </div>
-
       <div class="overflow-x-auto">
         <table class="w-full text-left border-collapse">
           <thead>
-            <tr class="bg-slate-950/60 text-[11px] uppercase tracking-wider text-slate-400 border-b border-slate-800">
-              <th class="py-3 px-5 font-semibold">Entry</th>
-              <th class="py-3 px-5 font-semibold">Timestamp</th>
-              <th class="py-3 px-5 font-semibold">Temperature</th>
-              <th class="py-3 px-5 font-semibold">Humidity</th>
-              <th class="py-3 px-5 font-semibold text-right">Status</th>
+            <tr class="border-b border-slate-800/80 bg-slate-900/40 text-[11px] uppercase tracking-wider text-slate-400">
+              <th class="px-5 py-3">Time</th>
+              <th class="px-5 py-3">Temp (Raw / Filt)</th>
+              <th class="px-5 py-3">Humidity</th>
+              <th class="px-5 py-3">Mode</th>
+              <th class="px-5 py-3">Relay</th>
+              <th class="px-5 py-3 text-right">Status</th>
             </tr>
           </thead>
-          <tbody id="readingsTableBody" class="divide-y divide-slate-800/60 text-sm">
-            <!-- Populated dynamically via JS -->
+          <tbody id="readingsTableBody" class="divide-y divide-slate-800/60 text-xs">
+            <tr><td colspan="6" class="px-5 py-8 text-center text-slate-500">Waiting for MQTT telemetry from ESP32...</td></tr>
           </tbody>
         </table>
       </div>
     </section>
-
   </main>
 
-  <!-- ==================== FOOTER ==================== -->
-  <footer class="border-t border-slate-800/70 py-4 text-center text-xs text-slate-500">
-    ESP32 IoT Monitor &bull; Powered by ThingSpeak REST API &amp; Chart.js
-  </footer>
-
-  <!-- ==================== SETTINGS MODAL ==================== -->
-  <div id="settingsModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
-    <div class="w-full max-w-md rounded-2xl bg-slate-900 border border-slate-700/80 shadow-2xl overflow-hidden">
-      <!-- Modal Header -->
-      <div class="px-6 py-4 border-b border-slate-800 flex items-center justify-between">
-        <div class="flex items-center gap-2.5">
-          <div class="w-8 h-8 rounded-lg bg-cyan-500/15 text-cyan-400 flex items-center justify-center">
-            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
-            </svg>
-          </div>
-          <h3 class="text-base font-bold text-white">Dashboard Configuration</h3>
-        </div>
-        <button id="closeSettingsBtn" type="button" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition cursor-pointer">
-          <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
-          </svg>
-        </button>
+  <!-- MQTT Config Modal -->
+  <div id="settingsModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+    <div class="glass-card rounded-2xl w-full max-w-md p-6 border border-slate-700/80 shadow-2xl">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-base font-bold text-white">MQTT Connection Settings</h3>
+        <button id="closeModalBtn" class="text-slate-400 hover:text-white">✕</button>
       </div>
-
-      <!-- Modal Form -->
-      <form id="settingsForm" class="p-6 space-y-5">
-
-        <!-- Mode Toggle -->
-        <div class="flex items-center justify-between p-3.5 rounded-xl bg-slate-950/70 border border-slate-800">
-          <div>
-            <p class="text-sm font-semibold text-white">Live ThingSpeak Mode</p>
-            <p class="text-xs text-slate-400">Turn off to use Demo Simulation mode</p>
-          </div>
-          <label class="relative inline-flex items-center cursor-pointer">
-            <input type="checkbox" id="liveModeToggle" class="sr-only peer" />
-            <div class="w-11 h-6 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-cyan-500"></div>
-          </label>
-        </div>
-
-        <!-- Channel ID -->
+      <form id="settingsForm" class="space-y-4">
         <div>
-          <label for="channelIdInput" class="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
-            ThingSpeak Channel ID
-          </label>
-          <input id="channelIdInput" type="text" placeholder="e.g. 2481920"
-            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500 transition" />
+          <label class="block text-xs font-medium text-slate-300 mb-1">Data Source</label>
+          <select id="inputSource" class="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-sm text-white">
+            <option value="mqtt">Live MQTT over WSS (ESP32 Wokwi)</option>
+            <option value="demo">Offline Demo Simulation</option>
+          </select>
         </div>
-
-        <!-- Read API Key -->
         <div>
-          <label for="apiKeyInput" class="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
-            Read API Key <span class="text-slate-500 font-normal normal-case">(optional for public channels)</span>
-          </label>
-          <input id="apiKeyInput" type="text" placeholder="e.g. ABC123XYZ456"
-            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500 focus:ring-1 focus:ring-cyan-500 transition" />
+          <label class="block text-xs font-medium text-slate-300 mb-1">Broker WSS URL</label>
+          <input id="inputBrokerUrl" type="text" class="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs font-mono text-white" />
         </div>
-
-        <!-- Alert Threshold -->
         <div>
-          <label for="thresholdInput" class="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
-            High Temperature Alert Threshold (°C)
-          </label>
-          <input id="thresholdInput" type="number" step="0.5" min="-20" max="100" value="40"
-            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500 transition" />
+          <label class="block text-xs font-medium text-slate-300 mb-1">Base UNS Topic</label>
+          <input id="inputBaseTopic" type="text" class="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs font-mono text-white" />
         </div>
-
-        <!-- Inline Validation Message -->
-        <p id="settingsErrorMsg" class="hidden text-xs text-rose-400 font-medium"></p>
-
-        <!-- Actions -->
-        <div class="flex items-center justify-end gap-2.5 pt-2">
-          <button id="cancelSettingsBtn" type="button" class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-sm font-medium text-slate-200 transition cursor-pointer">
-            Cancel
-          </button>
-          <button type="submit" class="px-5 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-sm font-bold shadow-lg shadow-cyan-500/20 transition cursor-pointer">
-            Save &amp; Apply
-          </button>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" id="cancelModalBtn" class="px-4 py-2 rounded-lg text-xs bg-slate-800 text-slate-300">Cancel</button>
+          <button type="submit" class="px-4 py-2 rounded-lg text-xs font-semibold bg-cyan-500 hover:bg-cyan-400 text-slate-950">Save & Reconnect</button>
         </div>
       </form>
     </div>
   </div>
 
-  <!-- ==================== JAVASCRIPT APPLICATION LOGIC ==================== -->
   <script>
-    /**
-     * ESP32 IoT Monitor — ThingSpeak Dashboard
-     * Handles ThingSpeak REST API fetching, Demo simulation,
-     * localStorage persistence, SVG gauges, Chart.js rendering, and alert logic.
-     */
-    (function () {
-      'use strict';
+    const CIRCUMFERENCE = 2 * Math.PI * 74;
+    const STORAGE_KEY = 'm2si_mqtt_scada_cfg_v1';
 
-      // -------------------- Constants & State --------------------
-      const STORAGE_KEY = 'esp32_iot_monitor_config_v1';
-      const REFRESH_INTERVAL_SEC = 15;
-      const GAUGE_CIRCUMFERENCE = 2 * Math.PI * 50; // r = 50 => ~314.16
+    let config = loadConfig();
+    let mqttClient = null;
+    let demoTimer = null;
+    let readings = [];
+    let currentMode = 'AUTO';
+    let currentSetpoint = 40.0;
+    let demoRelay = false;
+    let demoTemp = 28.0;
 
-      let config = loadConfig();
-      let countdown = REFRESH_INTERVAL_SEC;
-      let countdownIntervalId = null;
-      let telemetryChart = null;
-      let demoFeeds = [];
-      let demoEntryCounter = 100;
-
-      // -------------------- DOM Elements --------------------
-      const el = {
-        channelSubtitle: document.getElementById('channelSubtitle'),
-        statusBadge: document.getElementById('statusBadge'),
-        statusDot: document.getElementById('statusDot'),
-        statusText: document.getElementById('statusText'),
-        countdownTimer: document.getElementById('countdownTimer'),
-        refreshBtn: document.getElementById('refreshBtn'),
-        refreshIcon: document.getElementById('refreshIcon'),
-        openSettingsBtn: document.getElementById('openSettingsBtn'),
-
-        demoBanner: document.getElementById('demoBanner'),
-        simulateSpikeBtn: document.getElementById('simulateSpikeBtn'),
-        demoConnectBtn: document.getElementById('demoConnectBtn'),
-
-        errorBanner: document.getElementById('errorBanner'),
-        errorMessage: document.getElementById('errorMessage'),
-        switchDemoFromErrorBtn: document.getElementById('switchDemoFromErrorBtn'),
-        openSettingsFromErrorBtn: document.getElementById('openSettingsFromErrorBtn'),
-
-        alertBanner: document.getElementById('alertBanner'),
-        alertDetails: document.getElementById('alertDetails'),
-
-        tempValue: document.getElementById('tempValue'),
-        tempGaugeArc: document.getElementById('tempGaugeArc'),
-        tempStatusLabel: document.getElementById('tempStatusLabel'),
-        tempMin: document.getElementById('tempMin'),
-        tempAvg: document.getElementById('tempAvg'),
-        tempMax: document.getElementById('tempMax'),
-
-        humValue: document.getElementById('humValue'),
-        humGaugeArc: document.getElementById('humGaugeArc'),
-        humStatusLabel: document.getElementById('humStatusLabel'),
-        humMin: document.getElementById('humMin'),
-        humAvg: document.getElementById('humAvg'),
-        humMax: document.getElementById('humMax'),
-
-        channelNameDisplay: document.getElementById('channelNameDisplay'),
-        lastUpdatedDisplay: document.getElementById('lastUpdatedDisplay'),
-        entryIdDisplay: document.getElementById('entryIdDisplay'),
-        thresholdDisplay: document.getElementById('thresholdDisplay'),
-        refreshProgressBar: document.getElementById('refreshProgressBar'),
-
-        readingsTableBody: document.getElementById('readingsTableBody'),
-        readingsCountBadge: document.getElementById('readingsCountBadge'),
-
-        settingsModal: document.getElementById('settingsModal'),
-        closeSettingsBtn: document.getElementById('closeSettingsBtn'),
-        cancelSettingsBtn: document.getElementById('cancelSettingsBtn'),
-        settingsForm: document.getElementById('settingsForm'),
-        liveModeToggle: document.getElementById('liveModeToggle'),
-        channelIdInput: document.getElementById('channelIdInput'),
-        apiKeyInput: document.getElementById('apiKeyInput'),
-        thresholdInput: document.getElementById('thresholdInput'),
-        settingsErrorMsg: document.getElementById('settingsErrorMsg'),
+    function loadConfig() {
+      const defaults = {
+        source: 'mqtt',
+        brokerUrl: 'wss://broker.emqx.io:8084/mqtt',
+        baseTopic: 'm2si/elhassan/atelier1/esp32_01'
       };
+      try { return { ...defaults, ...JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}') }; }
+      catch { return defaults; }
+    }
 
-      // -------------------- Configuration Persistence --------------------
-      function loadConfig() {
-        const defaults = {
-          channelId: '',
-          readApiKey: '',
-          tempThreshold: 40,
-          liveMode: false, // Defaults to Demo Mode if no Channel ID is set
-        };
-        try {
-          const raw = localStorage.getItem(STORAGE_KEY);
-          if (!raw) return defaults;
-          const parsed = JSON.parse(raw);
-          const merged = { ...defaults, ...parsed };
-          // Ensure liveMode is false if channelId is empty
-          if (!merged.channelId || !merged.channelId.trim()) {
-            merged.liveMode = false;
+    function saveConfig() { localStorage.setItem(STORAGE_KEY, JSON.stringify(config)); }
+
+    // ================= Chart.js Setup =================
+    const ctx = document.getElementById('telemetryChart').getContext('2d');
+    const chart = new Chart(ctx, {
+      type: 'line',
+      data: {
+        labels: [],
+        datasets: [
+          { label: 'Temp Filtered (°C)', data: [], borderColor: '#f97316', backgroundColor: 'rgba(249,115,22,0.12)', borderWidth: 2.5, fill: true, tension: 0.35, yAxisID: 'yTemp' },
+          { label: 'Humidity (%)', data: [], borderColor: '#06b6d4', backgroundColor: 'rgba(6,182,212,0.10)', borderWidth: 2.5, fill: true, tension: 0.35, yAxisID: 'yHum' }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: { duration: 250 },
+        plugins: { legend: { display: false } },
+        scales: {
+          x: { grid: { color: 'rgba(51,65,85,0.25)' }, ticks: { color: '#94a3b8', font: { size: 11 } } },
+          yTemp: { position: 'left', grid: { color: 'rgba(51,65,85,0.25)' }, ticks: { color: '#fb923c', callback: v => v + '°C' } },
+          yHum: { position: 'right', min: 0, max: 100, grid: { drawOnChartArea: false }, ticks: { color: '#22d3ee', callback: v => v + '%' } }
+        }
+      }
+    });
+
+    // ================= UI Helpers =================
+    function setBrokerBadge(state, text) {
+      const badge = document.getElementById('brokerBadge');
+      const dot = document.getElementById('brokerDot');
+      const styles = {
+        ok:   ['bg-emerald-500/15 text-emerald-300 border-emerald-500/30', 'bg-emerald-400 text-emerald-400'],
+        warn: ['bg-amber-500/15 text-amber-300 border-amber-500/30', 'bg-amber-400 text-amber-400'],
+        err:  ['bg-red-500/15 text-red-300 border-red-500/30', 'bg-red-400 text-red-400']
+      };
+      badge.className = 'inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-medium border ' + styles[state][0];
+      dot.className = 'live-ring relative inline-flex rounded-full h-2 w-2 ' + styles[state][1];
+      document.getElementById('brokerLabel').textContent = text;
+    }
+
+    function setDeviceStatus(status) {
+      const badge = document.getElementById('deviceBadge');
+      const dot = document.getElementById('deviceDot');
+      const label = document.getElementById('deviceLabel');
+      const online = status === 'ONLINE';
+      badge.className = 'hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border ' +
+        (online ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' : 'bg-red-500/15 text-red-300 border-red-500/30');
+      dot.className = 'h-2 w-2 rounded-full ' + (online ? 'bg-emerald-400' : 'bg-red-500');
+      label.textContent = 'ESP32: ' + status;
+    }
+
+    function updateControlPanelUI(mode, relayOn, setpoint) {
+      currentMode = mode;
+      currentSetpoint = setpoint;
+      document.getElementById('tempSpHint').textContent = setpoint.toFixed(1) + '°C';
+      if (document.activeElement !== document.getElementById('setpointInput')) {
+        document.getElementById('setpointInput').value = setpoint.toFixed(1);
+      }
+
+      const relayBadge = document.getElementById('relayStateBadge');
+      relayBadge.textContent = relayOn ? 'COOLING ON' : 'OFF';
+      relayBadge.className = 'px-3 py-1 rounded-full text-xs font-bold border ' +
+        (relayOn ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' : 'bg-slate-800 text-slate-400 border-slate-700');
+
+      const isAuto = mode === 'AUTO';
+      document.getElementById('btnAutoMode').className = 'px-3 py-2 rounded-lg text-xs font-semibold border transition ' +
+        (isAuto ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40' : 'bg-slate-800/80 text-slate-400 border-slate-700');
+      document.getElementById('btnManualMode').className = 'px-3 py-2 rounded-lg text-xs font-semibold border transition ' +
+        (!isAuto ? 'bg-amber-500/20 text-amber-300 border-amber-500/40' : 'bg-slate-800/80 text-slate-400 border-slate-700');
+
+      document.getElementById('btnRelayOn').disabled = isAuto;
+      document.getElementById('btnRelayOff').disabled = isAuto;
+      document.getElementById('manualHint').textContent = isAuto
+        ? 'AUTO mode active: ESP32 controls relay via local hysteresis.'
+        : 'MANUAL override active: You can toggle the relay directly.';
+    }
+
+    function pushTelemetry(pkt) {
+      const now = new Date();
+      const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      readings.push({ ...pkt, timeStr });
+      if (readings.length > 20) readings.shift();
+
+      // Update Gauges
+      const tempPct = Math.max(0, Math.min(1, pkt.temp_filt / 60));
+      const humPct  = Math.max(0, Math.min(1, pkt.humidity / 100));
+      const tempArc = document.getElementById('tempArc');
+      const humArc  = document.getElementById('humArc');
+      tempArc.style.strokeDashoffset = CIRCUMFERENCE * (1 - tempPct);
+      humArc.style.strokeDashoffset  = CIRCUMFERENCE * (1 - humPct);
+
+      const isHot = pkt.temp_filt >= pkt.setpoint;
+      tempArc.style.stroke = isHot ? '#ef4444' : pkt.temp_filt >= 30 ? '#f97316' : '#10b981';
+
+      document.getElementById('tempValue').textContent = pkt.temp_filt.toFixed(1);
+      document.getElementById('tempRawVal').textContent = pkt.temp_raw.toFixed(1) + ' °C';
+      document.getElementById('humValue').textContent  = pkt.humidity.toFixed(1);
+
+      const tempPill = document.getElementById('tempStatusPill');
+      tempPill.textContent = isHot ? 'High Alert' : 'Normal';
+      tempPill.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-semibold ' +
+        (isHot ? 'bg-red-500/20 text-red-300' : 'bg-emerald-500/20 text-emerald-300');
+
+      const humPill = document.getElementById('humStatusPill');
+      humPill.textContent = pkt.humidity > 70 ? 'Humid' : pkt.humidity < 30 ? 'Dry' : 'Optimal';
+      humPill.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-cyan-500/20 text-cyan-300';
+
+      // Stats
+      const temps = readings.map(r => r.temp_filt);
+      const hums  = readings.map(r => r.humidity);
+      const avg = arr => arr.reduce((a, b) => a + b, 0) / arr.length;
+      document.getElementById('tempMin').textContent = Math.min(...temps).toFixed(1) + '°C';
+      document.getElementById('tempAvg').textContent = avg(temps).toFixed(1) + '°C';
+      document.getElementById('tempMax').textContent = Math.max(...temps).toFixed(1) + '°C';
+      document.getElementById('humMin').textContent  = Math.min(...hums).toFixed(1) + '%';
+      document.getElementById('humAvg').textContent  = avg(hums).toFixed(1) + '%';
+      document.getElementById('humMax').textContent  = Math.max(...hums).toFixed(1) + '%';
+
+      // Alert Banner
+      const banner = document.getElementById('alertBanner');
+      if (isHot) {
+        banner.classList.remove('hidden');
+        document.getElementById('alertMessage').textContent =
+          `Filtered Temp ${pkt.temp_filt.toFixed(1)}°C reached Setpoint (${pkt.setpoint.toFixed(1)}°C). Cooling Relay: ${pkt.relay ? 'ACTIVE' : 'OFF'}.`;
+      } else {
+        banner.classList.add('hidden');
+      }
+
+      // Control Panel & Meta
+      updateControlPanelUI(pkt.mode, pkt.relay, pkt.setpoint);
+      document.getElementById('metaRssi').textContent = (pkt.rssi ?? '--') + ' dBm';
+      document.getElementById('metaUptime').textContent = (pkt.uptime_s ?? '--') + ' s';
+      document.getElementById('metaLastUpdate').textContent = timeStr;
+
+      // Chart
+      chart.data.labels = readings.map(r => r.timeStr);
+      chart.data.datasets[0].data = readings.map(r => r.temp_filt);
+      chart.data.datasets[1].data = readings.map(r => r.humidity);
+      chart.update();
+
+      // Table
+      const tbody = document.getElementById('readingsTableBody');
+      tbody.innerHTML = readings.slice(-10).reverse().map(r => {
+        const hot = r.temp_filt >= r.setpoint;
+        return `<tr class="hover:bg-slate-800/30">
+          <td class="px-5 py-2.5 font-mono text-slate-300">${r.timeStr}</td>
+          <td class="px-5 py-2.5 font-mono"><span class="text-slate-500">${r.temp_raw.toFixed(1)}°</span> / <span class="${hot ? 'text-red-400 font-bold' : 'text-orange-300 font-semibold'}">${r.temp_filt.toFixed(1)}°C</span></td>
+          <td class="px-5 py-2.5 font-mono text-cyan-300">${r.humidity.toFixed(1)}%</td>
+          <td class="px-5 py-2.5"><span class="px-2 py-0.5 rounded bg-slate-800 text-slate-300">${r.mode}</span></td>
+          <td class="px-5 py-2.5 font-semibold ${r.relay ? 'text-emerald-400' : 'text-slate-500'}">${r.relay ? 'ON' : 'OFF'}</td>
+          <td class="px-5 py-2.5 text-right"><span class="px-2 py-0.5 rounded-full text-[10px] font-semibold ${hot ? 'bg-red-500/20 text-red-300' : 'bg-emerald-500/15 text-emerald-300'}">${hot ? 'ALARM' : 'OK'}</span></td>
+        </tr>`;
+      }).join('');
+    }
+
+    // ================= MQTT Connection Logic =================
+    function publishCommand(subTopic, payload) {
+      if (config.source === 'demo') {
+        if (subTopic === 'mode') currentMode = payload;
+        if (subTopic === 'relay' && currentMode === 'MANUAL') demoRelay = (payload === 'ON');
+        if (subTopic === 'setpoint') currentSetpoint = parseFloat(payload);
+        updateControlPanelUI(currentMode, demoRelay, currentSetpoint);
+        return;
+      }
+      if (mqttClient && mqttClient.connected) {
+        mqttClient.publish(`${config.baseTopic}/cmd/${subTopic}`, String(payload), { qos: 1 });
+      }
+    }
+
+    function startConnection() {
+      if (mqttClient) { mqttClient.end(true); mqttClient = null; }
+      if (demoTimer)  { clearInterval(demoTimer); demoTimer = null; }
+      document.getElementById('topicSubtitle').textContent = `UNS Topic: ${config.baseTopic}/#`;
+
+      if (config.source === 'demo') {
+        setBrokerBadge('warn', 'Demo Mode');
+        setDeviceStatus('ONLINE');
+        demoTimer = setInterval(() => {
+          demoTemp = Math.max(20, Math.min(48, demoTemp + (Math.random() - 0.45) * 2.5));
+          const raw = demoTemp + (Math.random() - 0.5) * 1.4;
+          if (currentMode === 'AUTO') {
+            if (demoTemp >= currentSetpoint) demoRelay = true;
+            else if (demoTemp <= currentSetpoint - 2.0) demoRelay = false;
           }
-          return merged;
-        } catch (err) {
-          console.warn('Failed to parse saved config, using defaults:', err);
-          return defaults;
-        }
-      }
-
-      function saveConfig(newConfig) {
-        config = newConfig;
-        try {
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
-        } catch (err) {
-          console.warn('Could not save config to localStorage:', err);
-        }
-      }
-
-      // -------------------- Demo Data Generator --------------------
-      function initDemoFeeds() {
-        demoFeeds = [];
-        const now = Date.now();
-        let temp = 26.5;
-        let hum = 52.0;
-
-        for (let i = 19; i >= 0; i--) {
-          temp = clamp(temp + (Math.random() - 0.48) * 1.8, 18, 37);
-          hum = clamp(hum + (Math.random() - 0.5) * 3.5, 30, 78);
-          demoEntryCounter++;
-          demoFeeds.push({
-            entry_id: demoEntryCounter,
-            created_at: new Date(now - i * 15000).toISOString(),
-            field1: temp.toFixed(1),
-            field2: hum.toFixed(1),
+          pushTelemetry({
+            temp_raw: raw, temp_filt: demoTemp, humidity: 52 + (Math.random() - 0.5) * 8,
+            relay: demoRelay, mode: currentMode, setpoint: currentSetpoint, rssi: -54, uptime_s: Math.floor(performance.now() / 1000)
           });
-        }
+        }, 2000);
+        return;
       }
 
-      function pushNextDemoReading(forceSpike = false) {
-        if (demoFeeds.length === 0) {
-          initDemoFeeds();
-          return;
-        }
-        const last = demoFeeds[demoFeeds.length - 1];
-        let nextTemp;
-        let nextHum;
-
-        if (forceSpike) {
-          nextTemp = Math.max(config.tempThreshold + 3.5, 43.5);
-          nextHum = clamp(parseFloat(last.field2) - 5, 25, 80);
-        } else {
-          const prevTemp = parseFloat(last.field1);
-          // Gently drift back toward normal range if previously spiked
-          const drift = prevTemp > 36 ? -1.4 : (Math.random() - 0.48) * 1.8;
-          nextTemp = clamp(prevTemp + drift, 18, 39);
-          nextHum = clamp(parseFloat(last.field2) + (Math.random() - 0.5) * 3.2, 30, 80);
-        }
-
-        demoEntryCounter++;
-        demoFeeds.push({
-          entry_id: demoEntryCounter,
-          created_at: new Date().toISOString(),
-          field1: nextTemp.toFixed(1),
-          field2: nextHum.toFixed(1),
-        });
-
-        if (demoFeeds.length > 20) {
-          demoFeeds.shift();
-        }
-      }
-
-      function clamp(val, min, max) {
-        return Math.min(Math.max(val, min), max);
-      }
-
-      // -------------------- ThingSpeak API Fetch --------------------
-      async function fetchData(isManualSpike = false) {
-        setRefreshSpin(true);
-        hideError();
-
-        // Demo Mode Path
-        if (!config.liveMode) {
-          if (demoFeeds.length === 0) {
-            initDemoFeeds();
-          } else {
-            pushNextDemoReading(isManualSpike);
-          }
-
-          setStatusBadge('demo');
-          el.demoBanner.classList.remove('hidden');
-          renderDashboard({
-            channelName: 'Simulated ESP32 Node',
-            channelId: 'DEMO',
-            feeds: demoFeeds,
-          });
-          setRefreshSpin(false);
-          resetCountdown();
-          return;
-        }
-
-        // Live ThingSpeak Path
-        el.demoBanner.classList.add('hidden');
-        const channelId = encodeURIComponent(config.channelId.trim());
-        let url = `https://api.thingspeak.com/channels/${channelId}/feeds.json?results=20`;
-        if (config.readApiKey && config.readApiKey.trim() !== '') {
-          url += `&api_key=${encodeURIComponent(config.readApiKey.trim())}`;
-        }
-
-        try {
-          const response = await fetch(url, { cache: 'no-store' });
-
-          if (!response.ok) {
-            if (response.status === 404) {
-              throw new Error(`Channel ID "${config.channelId}" was not found (HTTP 404). Please verify your Channel ID.`);
-            } else if (response.status === 401 || response.status === 403 || response.status === 400) {
-              throw new Error('Access denied (Private Channel). Please enter your ThingSpeak Read API Key in Settings.');
-            } else {
-              throw new Error(`ThingSpeak API returned HTTP ${response.status}.`);
-            }
-          }
-
-          const data = await response.json();
-
-          // ThingSpeak returns "-1" if unauthorized or invalid
-          if (data === -1 || !data || !data.channel) {
-            throw new Error('Invalid Channel ID or missing Read API Key for a private channel.');
-          }
-
-          const validFeeds = (data.feeds || []).filter(
-            (f) => f.field1 !== null && f.field1 !== undefined && !isNaN(parseFloat(f.field1))
-          );
-
-          if (validFeeds.length === 0) {
-            throw new Error('Connected to channel, but no numeric readings were found in Field 1 yet.');
-          }
-
-          setStatusBadge('live');
-          renderDashboard({
-            channelName: data.channel.name || `Channel #${config.channelId}`,
-            channelId: data.channel.id,
-            feeds: validFeeds,
-          });
-        } catch (err) {
-          console.error('ThingSpeak fetch error:', err);
-          setStatusBadge('error');
-          const msg = err.message.includes('Failed to fetch')
-            ? 'Network or CORS error while reaching api.thingspeak.com. Check your internet connection.'
-            : err.message;
-          showError(msg);
-        } finally {
-          setRefreshSpin(false);
-          resetCountdown();
-        }
-      }
-
-      // -------------------- UI Rendering --------------------
-      function renderDashboard({ channelName, channelId, feeds }) {
-        const temps = feeds.map((f) => parseFloat(f.field1)).filter((n) => !isNaN(n));
-        const hums = feeds.map((f) => parseFloat(f.field2)).filter((n) => !isNaN(n));
-
-        const latest = feeds[feeds.length - 1];
-        const currentTemp = parseFloat(latest.field1);
-        const currentHum = parseFloat(latest.field2);
-
-        // 1. Update Header & System Info
-        el.channelNameDisplay.textContent = channelName;
-        el.channelSubtitle.textContent =
-          channelId === 'DEMO' ? 'Demo Simulation Mode' : `ThingSpeak Channel #${channelId}`;
-        el.lastUpdatedDisplay.textContent = formatTimestamp(latest.created_at);
-        el.entryIdDisplay.textContent = `#${latest.entry_id}`;
-        el.thresholdDisplay.textContent = `${Number(config.tempThreshold).toFixed(1)} °C`;
-
-        // 2. Update Temperature Gauge & Stats
-        if (!isNaN(currentTemp)) {
-          el.tempValue.textContent = currentTemp.toFixed(1);
-          const tempPercent = clamp(currentTemp / 60, 0, 1); // 0°C to 60°C scale
-          el.tempGaugeArc.style.strokeDashoffset = GAUGE_CIRCUMFERENCE * (1 - tempPercent);
-
-          // Status color coding
-          if (currentTemp > config.tempThreshold) {
-            el.tempGaugeArc.setAttribute('stroke', '#f43f5e'); // rose-500
-            el.tempStatusLabel.textContent = 'High Alert';
-            el.tempStatusLabel.className = 'inline-block mt-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-rose-500/20 text-rose-300';
-          } else if (currentTemp >= 30) {
-            el.tempGaugeArc.setAttribute('stroke', '#f59e0b'); // amber-500
-            el.tempStatusLabel.textContent = 'Warm';
-            el.tempStatusLabel.className = 'inline-block mt-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-500/15 text-amber-300';
-          } else if (currentTemp < 15) {
-            el.tempGaugeArc.setAttribute('stroke', '#38bdf8'); // sky-400
-            el.tempStatusLabel.textContent = 'Cool';
-            el.tempStatusLabel.className = 'inline-block mt-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-sky-500/15 text-sky-300';
-          } else {
-            el.tempGaugeArc.setAttribute('stroke', '#10b981'); // emerald-500
-            el.tempStatusLabel.textContent = 'Normal';
-            el.tempStatusLabel.className = 'inline-block mt-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-300';
-          }
-        }
-
-        if (temps.length > 0) {
-          el.tempMin.textContent = `${Math.min(...temps).toFixed(1)}°`;
-          el.tempAvg.textContent = `${(temps.reduce((a, b) => a + b, 0) / temps.length).toFixed(1)}°`;
-          el.tempMax.textContent = `${Math.max(...temps).toFixed(1)}°`;
-        }
-
-        // 3. Update Humidity Gauge & Stats
-        if (!isNaN(currentHum)) {
-          el.humValue.textContent = currentHum.toFixed(1);
-          const humPercent = clamp(currentHum / 100, 0, 1);
-          el.humGaugeArc.style.strokeDashoffset = GAUGE_CIRCUMFERENCE * (1 - humPercent);
-
-          if (currentHum < 30) {
-            el.humStatusLabel.textContent = 'Dry';
-            el.humStatusLabel.className = 'inline-block mt-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-500/15 text-amber-300';
-          } else if (currentHum > 70) {
-            el.humStatusLabel.textContent = 'Humid';
-            el.humStatusLabel.className = 'inline-block mt-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-500/20 text-blue-300';
-          } else {
-            el.humStatusLabel.textContent = 'Optimal';
-            el.humStatusLabel.className = 'inline-block mt-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-cyan-500/15 text-cyan-300';
-          }
-        }
-
-        if (hums.length > 0) {
-          el.humMin.textContent = `${Math.min(...hums).toFixed(1)}%`;
-          el.humAvg.textContent = `${(hums.reduce((a, b) => a + b, 0) / hums.length).toFixed(1)}%`;
-          el.humMax.textContent = `${Math.max(...hums).toFixed(1)}%`;
-        }
-
-        // 4. High Temperature Alert Banner
-        if (!isNaN(currentTemp) && currentTemp > config.tempThreshold) {
-          el.alertBanner.classList.remove('hidden');
-          el.alertDetails.textContent = `Current temperature is ${currentTemp.toFixed(1)}°C, exceeding your alert threshold of ${Number(config.tempThreshold).toFixed(1)}°C.`;
-        } else {
-          el.alertBanner.classList.add('hidden');
-        }
-
-        // 5. Update Dual-Axis Chart
-        updateChart(feeds);
-
-        // 6. Update Recent Readings Table (Latest 10, newest first)
-        updateTable(feeds);
-      }
-
-      // -------------------- Chart.js Dual-Axis Setup --------------------
-      function updateChart(feeds) {
-        const labels = feeds.map((f) => formatTimeShort(f.created_at));
-        const tempData = feeds.map((f) => (f.field1 !== null ? parseFloat(f.field1) : null));
-        const humData = feeds.map((f) => (f.field2 !== null ? parseFloat(f.field2) : null));
-
-        const ctx = document.getElementById('telemetryChart').getContext('2d');
-
-        if (telemetryChart) {
-          telemetryChart.data.labels = labels;
-          telemetryChart.data.datasets[0].data = tempData;
-          telemetryChart.data.datasets[1].data = humData;
-          telemetryChart.update();
-          return;
-        }
-
-        // Create subtle gradients
-        const tempGradient = ctx.createLinearGradient(0, 0, 0, 300);
-        tempGradient.addColorStop(0, 'rgba(244, 63, 94, 0.28)');
-        tempGradient.addColorStop(1, 'rgba(244, 63, 94, 0.0)');
-
-        const humGradient = ctx.createLinearGradient(0, 0, 0, 300);
-        humGradient.addColorStop(0, 'rgba(6, 182, 212, 0.25)');
-        humGradient.addColorStop(1, 'rgba(6, 182, 212, 0.0)');
-
-        telemetryChart = new Chart(ctx, {
-          type: 'line',
-          data: {
-            labels,
-            datasets: [
-              {
-                label: 'Temperature (°C)',
-                data: tempData,
-                yAxisID: 'yTemp',
-                borderColor: '#f43f5e',
-                backgroundColor: tempGradient,
-                borderWidth: 2.5,
-                pointRadius: 3,
-                pointHoverRadius: 6,
-                pointBackgroundColor: '#f43f5e',
-                pointBorderColor: '#0f172a',
-                pointBorderWidth: 1.5,
-                fill: true,
-                tension: 0.4,
-              },
-              {
-                label: 'Humidity (%)',
-                data: humData,
-                yAxisID: 'yHum',
-                borderColor: '#22d3ee',
-                backgroundColor: humGradient,
-                borderWidth: 2.5,
-                pointRadius: 3,
-                pointHoverRadius: 6,
-                pointBackgroundColor: '#22d3ee',
-                pointBorderColor: '#0f172a',
-                pointBorderWidth: 1.5,
-                fill: true,
-                tension: 0.4,
-              },
-            ],
-          },
-          options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            interaction: {
-              mode: 'index',
-              intersect: false,
-            },
-            plugins: {
-              legend: {
-                display: false,
-              },
-              tooltip: {
-                backgroundColor: '#0f172a',
-                titleColor: '#f8fafc',
-                bodyColor: '#cbd5e1',
-                borderColor: '#334155',
-                borderWidth: 1,
-                padding: 12,
-                cornerRadius: 10,
-                displayColors: true,
-              },
-            },
-            scales: {
-              x: {
-                grid: {
-                  color: 'rgba(51, 65, 85, 0.25)',
-                  drawBorder: false,
-                },
-                ticks: {
-                  color: '#94a3b8',
-                  font: { size: 11 },
-                  maxRotation: 0,
-                  autoSkip: true,
-                  maxTicksLimit: 8,
-                },
-              },
-              yTemp: {
-                type: 'linear',
-                position: 'left',
-                grid: {
-                  color: 'rgba(51, 65, 85, 0.35)',
-                  drawBorder: false,
-                },
-                ticks: {
-                  color: '#fda4af',
-                  font: { size: 11 },
-                  callback: (val) => `${val}°C`,
-                },
-              },
-              yHum: {
-                type: 'linear',
-                position: 'right',
-                min: 0,
-                max: 100,
-                grid: {
-                  drawOnChartArea: false,
-                },
-                ticks: {
-                  color: '#67e8f9',
-                  font: { size: 11 },
-                  callback: (val) => `${val}%`,
-                },
-              },
-            },
-          },
-        });
-      }
-
-      // -------------------- Recent Readings Table --------------------
-      function updateTable(feeds) {
-        const latestTen = [...feeds].reverse().slice(0, 10);
-        el.readingsCountBadge.textContent = `${latestTen.length} entries`;
-
-        el.readingsTableBody.innerHTML = latestTen
-          .map((item) => {
-            const temp = parseFloat(item.field1);
-            const hum = parseFloat(item.field2);
-            const isAlert = !isNaN(temp) && temp > config.tempThreshold;
-
-            const statusBadge = isAlert
-              ? `<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-rose-500/20 text-rose-300 border border-rose-500/30">High Temp</span>`
-              : `<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/20">Normal</span>`;
-
-            return `
-              <tr class="hover:bg-slate-800/40 transition-colors">
-                <td class="py-3.5 px-5 font-mono text-xs text-slate-400">#${item.entry_id}</td>
-                <td class="py-3.5 px-5 text-slate-200 whitespace-nowrap">${formatTimestamp(item.created_at)}</td>
-                <td class="py-3.5 px-5 font-semibold tabular-nums ${isAlert ? 'text-rose-400' : 'text-amber-300'}">
-                  ${isNaN(temp) ? '--' : temp.toFixed(1) + ' °C'}
-                </td>
-                <td class="py-3.5 px-5 font-semibold tabular-nums text-cyan-300">
-                  ${isNaN(hum) ? '--' : hum.toFixed(1) + ' %'}
-                </td>
-                <td class="py-3.5 px-5 text-right whitespace-nowrap">${statusBadge}</td>
-              </tr>
-            `;
-          })
-          .join('');
-      }
-
-      // -------------------- Status & Helpers --------------------
-      function setStatusBadge(state) {
-        if (state === 'live') {
-          el.statusBadge.className = 'inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30';
-          el.statusDot.className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
-          el.statusText.textContent = 'Live';
-        } else if (state === 'error') {
-          el.statusBadge.className = 'inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold bg-rose-500/15 text-rose-300 border border-rose-500/30';
-          el.statusDot.className = 'w-2 h-2 rounded-full bg-rose-400';
-          el.statusText.textContent = 'Error';
-        } else {
-          el.statusBadge.className = 'inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30';
-          el.statusDot.className = 'w-2 h-2 rounded-full bg-amber-400 animate-pulse';
-          el.statusText.textContent = 'Demo Mode';
-        }
-      }
-
-      function showError(message) {
-        el.errorMessage.textContent = message;
-        el.errorBanner.classList.remove('hidden');
-      }
-
-      function hideError() {
-        el.errorBanner.classList.add('hidden');
-      }
-
-      function setRefreshSpin(spinning) {
-        if (spinning) {
-          el.refreshIcon.classList.add('animate-spin');
-        } else {
-          el.refreshIcon.classList.remove('animate-spin');
-        }
-      }
-
-      function formatTimestamp(isoString) {
-        try {
-          const d = new Date(isoString);
-          return d.toLocaleString(undefined, {
-            month: 'short',
-            day: '2-digit',
-            hour: '2-digit',
-            minute: '2-digit',
-            second: '2-digit',
-          });
-        } catch {
-          return isoString || '--';
-        }
-      }
-
-      function formatTimeShort(isoString) {
-        try {
-          const d = new Date(isoString);
-          return d.toLocaleTimeString(undefined, {
-            hour: '2-digit',
-            minute: '2-digit',
-            second: '2-digit',
-          });
-        } catch {
-          return '';
-        }
-      }
-
-      // -------------------- Countdown Timer --------------------
-      function startCountdown() {
-        if (countdownIntervalId) clearInterval(countdownIntervalId);
-        countdownIntervalId = setInterval(() => {
-          countdown--;
-          if (countdown <= 0) {
-            fetchData();
-          } else {
-            updateCountdownUI();
-          }
-        }, 1000);
-      }
-
-      function resetCountdown() {
-        countdown = REFRESH_INTERVAL_SEC;
-        updateCountdownUI();
-      }
-
-      function updateCountdownUI() {
-        el.countdownTimer.textContent = `${countdown}s`;
-        const pct = (countdown / REFRESH_INTERVAL_SEC) * 100;
-        el.refreshProgressBar.style.width = `${pct}%`;
-      }
-
-      // -------------------- Settings Modal Handlers --------------------
-      function openSettingsModal() {
-        el.liveModeToggle.checked = config.liveMode;
-        el.channelIdInput.value = config.channelId;
-        el.apiKeyInput.value = config.readApiKey;
-        el.thresholdInput.value = config.tempThreshold;
-        el.settingsErrorMsg.classList.add('hidden');
-        el.settingsModal.classList.remove('hidden');
-        el.settingsModal.classList.add('flex');
-      }
-
-      function closeSettingsModal() {
-        el.settingsModal.classList.add('hidden');
-        el.settingsModal.classList.remove('flex');
-      }
-
-      el.openSettingsBtn.addEventListener('click', openSettingsModal);
-      el.demoConnectBtn.addEventListener('click', () => {
-        openSettingsModal();
-        el.liveModeToggle.checked = true;
-        el.channelIdInput.focus();
-      });
-      el.openSettingsFromErrorBtn.addEventListener('click', openSettingsModal);
-      el.closeSettingsBtn.addEventListener('click', closeSettingsModal);
-      el.cancelSettingsBtn.addEventListener('click', closeSettingsModal);
-
-      // Close modal on backdrop click
-      el.settingsModal.addEventListener('click', (e) => {
-        if (e.target === el.settingsModal) closeSettingsModal();
+      setBrokerBadge('warn', 'Connecting WSS...');
+      mqttClient = mqtt.connect(config.brokerUrl, {
+        clientId: 'M2SI_HMI_' + Math.random().toString(16).slice(2, 8),
+        clean: true,
+        reconnectPeriod: 2000
       });
 
-      el.settingsForm.addEventListener('submit', (e) => {
-        e.preventDefault();
-        const liveMode = el.liveModeToggle.checked;
-        const channelId = el.channelIdInput.value.trim();
-        const readApiKey = el.apiKeyInput.value.trim();
-        const tempThreshold = parseFloat(el.thresholdInput.value);
+      mqttClient.on('connect', () => {
+        setBrokerBadge('ok', 'MQTT WSS Live');
+        mqttClient.subscribe(`${config.baseTopic}/telemetry`, { qos: 1 });
+        mqttClient.subscribe(`${config.baseTopic}/status`, { qos: 1 });
+      });
 
-        if (liveMode && !channelId) {
-          el.settingsErrorMsg.textContent = 'Please enter a ThingSpeak Channel ID to enable Live Mode.';
-          el.settingsErrorMsg.classList.remove('hidden');
-          return;
+      mqttClient.on('reconnect', () => setBrokerBadge('warn', 'Reconnecting...'));
+      mqttClient.on('error', () => setBrokerBadge('err', 'Broker Error'));
+
+      mqttClient.on('message', (topic, message) => {
+        const str = message.toString();
+        if (topic === `${config.baseTopic}/status`) {
+          setDeviceStatus(str.trim().toUpperCase());
+        } else if (topic === `${config.baseTopic}/telemetry`) {
+          try { pushTelemetry(JSON.parse(str)); }
+          catch (e) { console.error('Invalid JSON:', e); }
         }
-
-        if (isNaN(tempThreshold)) {
-          el.settingsErrorMsg.textContent = 'Please enter a valid temperature threshold.';
-          el.settingsErrorMsg.classList.remove('hidden');
-          return;
-        }
-
-        saveConfig({
-          liveMode,
-          channelId,
-          readApiKey,
-          tempThreshold,
-        });
-
-        closeSettingsModal();
-        fetchData();
       });
+    }
 
-      // Switch back to Demo Mode from error banner
-      el.switchDemoFromErrorBtn.addEventListener('click', () => {
-        saveConfig({ ...config, liveMode: false });
-        fetchData();
-      });
+    // ================= UI Events =================
+    document.getElementById('btnAutoMode').onclick   = () => publishCommand('mode', 'AUTO');
+    document.getElementById('btnManualMode').onclick = () => publishCommand('mode', 'MANUAL');
+    document.getElementById('btnRelayOn').onclick    = () => publishCommand('relay', 'ON');
+    document.getElementById('btnRelayOff').onclick   = () => publishCommand('relay', 'OFF');
+    document.getElementById('btnSendSetpoint').onclick = () => {
+      const val = parseFloat(document.getElementById('setpointInput').value);
+      if (!isNaN(val) && val >= 10 && val <= 80) publishCommand('setpoint', val.toFixed(1));
+    };
+    document.getElementById('clearLogBtn').onclick = () => {
+      readings = [];
+      chart.data.labels = [];
+      chart.data.datasets.forEach(d => d.data = []);
+      chart.update();
+      document.getElementById('readingsTableBody').innerHTML = '<tr><td colspan="6" class="px-5 py-6 text-center text-slate-500">Log cleared.</td></tr>';
+    };
 
-      // Manual Refresh & Demo Spike
-      el.refreshBtn.addEventListener('click', () => fetchData());
-      el.simulateSpikeBtn.addEventListener('click', () => fetchData(true));
+    const modal = document.getElementById('settingsModal');
+    document.getElementById('settingsBtn').onclick = () => {
+      document.getElementById('inputSource').value = config.source;
+      document.getElementById('inputBrokerUrl').value = config.brokerUrl;
+      document.getElementById('inputBaseTopic').value = config.baseTopic;
+      modal.classList.remove('hidden');
+    };
+    document.getElementById('closeModalBtn').onclick = () => modal.classList.add('hidden');
+    document.getElementById('cancelModalBtn').onclick = () => modal.classList.add('hidden');
+    document.getElementById('settingsForm').onsubmit = (e) => {
+      e.preventDefault();
+      config.source = document.getElementById('inputSource').value;
+      config.brokerUrl = document.getElementById('inputBrokerUrl').value.trim();
+      config.baseTopic = document.getElementById('inputBaseTopic').value.trim().replace(/\/+$/, '');
+      saveConfig();
+      modal.classList.add('hidden');
+      startConnection();
+    };
 
-      // -------------------- Initialize App --------------------
-      window.addEventListener('DOMContentLoaded', () => {
-        fetchData();
-        startCountdown();
-      });
-    })();
+    startConnection();
   </script>
 </body>
 </html>
